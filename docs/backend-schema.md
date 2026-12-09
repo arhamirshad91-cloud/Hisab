@@ -2,7 +2,9 @@
 
 ## Status
 
-**Proposed schema for a future hosted version.** The current application is a static client-only prototype using browser local storage; it does not connect to this schema or provide authentication.
+**Implemented subset:** the current backend migrations create `users`, `workspaces`, `workspace_members`, and `orders` with workspace-scoped queries. See `backend/migrations/versions/0001_initial.py` for the deployed schema.
+
+The expanded PostgreSQL design below is a proposed future extension. Chat groups/import metadata, payment events, workspace invitations, partial payments, and the full audit/retention policy are not implemented. Raw chat content is not persisted.
 
 ## Design choices
 

@@ -1,0 +1,44 @@
+# Hisab
+
+Hisab is a workspace-backed WhatsApp order book. The React client handles chat-file parsing and review in the browser; confirmed order rows are stored by the FastAPI/PostgreSQL backend. A supervisor routes read-only assistant questions to order, payment, import, and reporting specialists. An authenticated MCP service exposes read-only order tools.
+
+## Run the application with Docker
+
+1. Copy `.env.example` to `.env`.
+2. Replace `POSTGRES_PASSWORD` and `JWT_SECRET` with unique values. Keep `.env` private.
+3. Run `docker compose up --build`.
+4. Open [http://localhost:8080](http://localhost:8080), create an account, and create a workspace.
+
+The API health endpoint is `/health`. The MCP Streamable HTTP endpoint is `/mcp`; MCP clients must send a Hisab bearer access token. The PostgreSQL port is not exposed outside the Compose network.
+
+The chatbot requires `AI_API_KEY` and `AI_MODEL`. Set those in `.env` to your chosen OpenAI-compatible provider and restart the API service. Until configured, the chat endpoint returns a clear service-unavailable error; core order-book functionality remains available. Do not commit provider credentials.
+
+## Local frontend development
+
+Start the database and backend services with Docker, then run `npm install` and `npm run dev` from `frontend/`. Allow the Vite origin in `CORS_ORIGINS`, for example `http://localhost:8080,http://localhost:5173`, before starting the API.
+
+For backend development from `backend/`, create a virtual environment, install `.[dev]`, configure `.env`, apply migrations with `alembic upgrade head`, then run:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+Run the MCP server separately with `python -m app.mcp_server`.
+
+## Tests and builds
+
+```powershell
+Set-Location backend
+python -m pytest
+Set-Location ..\frontend
+npm run build
+```
+
+## Data and deployment notes
+
+- Imported WhatsApp text is parsed and reviewed in the browser. The backend receives only the rows the user confirms; it does not retain the raw export.
+- The assistant does not retain conversation history. Questions, recent in-memory conversation context, and only relevant saved order details are sent to the configured AI provider for an answer.
+- Browser authentication uses an HttpOnly, SameSite=Strict cookie. The login/register response also returns a short-lived access token for MCP clients.
+- Set `ENVIRONMENT=production` behind HTTPS to enable Secure authentication cookies. Use managed secret storage, a TLS-terminating reverse proxy, database backups, monitoring, and a tested restore procedure before production use.
+- Account registration creates a private workspace. Workspace invitations, password recovery, email verification, and multi-workspace switching are not implemented.
+

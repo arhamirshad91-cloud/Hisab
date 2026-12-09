@@ -1,99 +1,73 @@
 # Low-Level Design
 
-## Status and source map
+## Source map
 
-The implemented prototype uses three runtime files:
+- `frontend/src/App.jsx`: dashboard, browser-side parser/review flow, authenticated server-backed order state, and summary UI.
+- `frontend/src/AuthGate.jsx`: sign-in and workspace registration.
+- `frontend/src/ChatAssistant.jsx`: read-only assistant UI and short-lived browser conversation history.
+- `frontend/src/api.js`: credentialed API and CSV requests.
+- `frontend/src/styles.css`: responsive UI styles.
+- `backend/app/main.py`: authentication, orders, summary, CSV, and chat endpoints.
+- `backend/app/auth.py`: password hashing, short-lived JWT creation, and workspace membership checks.
+- `backend/app/agents/`: OpenAI-compatible provider client, supervisor routing, and four specialists.
+- `backend/app/mcp_server.py`: authenticated read-only MCP tools.
+- `backend/app/models.py`: PostgreSQL/SQLAlchemy entities.
+- `backend/migrations/`: Alembic migrations.
 
-- `index.html`: semantic layout, dashboard, import/review dialogs, and script/style references.
-- `src/styles.css`: design tokens, component rules, responsive states, and reduced-motion handling.
-- `src/app.js`: seeded state, local persistence, parser, rendering, interactions, and CSV generation.
+## Order model
 
-## Order model (client)
+The browser displays:
 
 ```js
 {
   id: string,
   name: string,
-  phone: string,     // display label only in this prototype
   item: string,
-  amount: number,    // integer PKR; zero means unknown/not supplied
+  amount: number, // integer PKR
   paid: boolean,
-  added: string      // display time, not an authoritative timestamp
+  added: string
 }
 ```
 
-The prototype stores the order array under `hisab-orders-v1`. On load, entries are shape-checked. If data is absent or invalid, a sample order list is used.
+The API stores integer `amount_paisa` and converts to whole PKR for the client. A workspace scopes each order. The initial account registration creates one private workspace; invitations, roles beyond the initial owner, and workspace switching are not implemented.
 
-## Parser pipeline
+## Import pipeline
 
-`parseChat(text)` performs the following work:
+The existing client-side `parseChat(text)` pipeline remains the same: recognize common WhatsApp timestamp/sender formats, join continuation lines, detect likely order text and integer rupee amounts, mark only explicit paid phrases, deduplicate candidates, then show editable rows. File input is limited to 2 MB. No raw chat is sent to the backend. The user explicitly confirms before the client sends the normalized candidates in one `/orders/bulk` request.
 
-1. Split input into lines.
-2. Detect common date/time-prefixed WhatsApp lines and extract sender/body after the separator.
-3. Join continuation lines to the active message.
-4. Also accept simple un-timestamped `sender: message` lines.
-5. Identify likely shopping language or a recognizable amount. Ignore unrelated/system-only content.
-6. Extract an amount from common `Rs`, `PKR`, `rupees`, or `rupay` forms.
-7. Mark paid only when a small explicit payment phrase pattern matches; otherwise default to unpaid.
-8. Remove amount/payment text from the candidate item description and cap it at 120 characters.
-9. Deduplicate identical normalized sender/item candidates within the import.
-10. Return candidates for the editable review stage; do not mutate saved orders.
+## API and state
 
-### Parser limits
+- Browser authentication uses an HttpOnly, SameSite=Strict cookie. Short-lived bearer access tokens are also returned for MCP clients.
+- `GET /orders` accepts `q`, `payment`, `limit` (maximum 500), and `offset`; the response includes `items` and filtered `total`.
+- The dashboard loads one page of orders plus database-derived summary totals and a small unpaid preview. Search is debounced.
+- Bulk creation is transactional. The browser refreshes authoritative server state only after successful writes.
+- CSV export is produced server-side for the full workspace. Formula-like cells are prefixed to mitigate spreadsheet formula injection.
+- Chat history is held in browser memory and bounded. Chat turns are not persisted.
 
-- Export timestamp/date patterns and language are variable. The parser is heuristic and not a general Roman Urdu NLP system.
-- Messages split across several participants or system messages may not parse as intended.
-- A message with multiple people or multiple independent orders becomes one candidate.
-- Explicit payment language may be ambiguous. User review remains authoritative.
-- Amount extraction supports one amount per message and integer currency amounts only.
+## Supervisor and specialists
 
-## State and rendering
+The supervisor routes to one of `orders`, `payments`, `imports`, or `reports` using the configured OpenAI-compatible chat-completions API. The specialist assembles scoped context from shared order query services and asks the configured provider for a concise answer. The agents have no write operations. Payment/report totals are database aggregates; unpaid row context is capped and explicitly labeled.
 
-- `orders` is the canonical in-memory array.
-- `render()` applies case-insensitive name/item search and status filter.
-- Totals/counts are derived from paid/unpaid subsets on each render, avoiding separately mutable summary state.
-- Order text is passed through `escapeHtml()` before interpolation into HTML.
-- `saveOrders()` runs after render; a storage exception is logged and changes to the status indicator rather than silently claiming persistence.
-- Import candidates remain in `pendingOrders` until the user confirms.
+## MCP tools
 
-## Interaction handlers
+The separate Streamable HTTP service exposes:
 
-- `data-open-import`: open import dialog.
-- `chat-file`: read a selected plain-text file, reject files over 2 MB.
-- `parse-chat`: parse text and show errors or the review dialog.
-- `add-orders`: validate review fields; append candidates and rerender only after valid confirmation.
-- `data-toggle-payment`: toggle one record and recalculate summary.
-- Search/status filter: rerender current visible subset.
-- `data-show-unpaid` and payments navigation: select unpaid and scroll to the table.
-- Export: serialize all orders as quoted CSV cells, prepend UTF-8 BOM, and download `hisab-orders.csv`.
-- `Ctrl/Cmd + K`: focus search.
+- `get_order_summary`
+- `search_orders`
+- `list_unpaid_orders`
 
-## Validation and error cases
+Each tool reads the caller's Authorization header, validates the same JWT and workspace membership as the API, and applies the workspace predicate to queries. No order-write tools are registered.
 
-- Empty/unrecognized chat: show a format example and do not alter orders.
-- Oversized input: reject files over 2 MB before reading.
-- Unreadable input: show an inline error and preserve paste as an alternative.
-- Missing person/item, non-finite amount, or negative amount: prevent review commit.
-- Unknown amount: enter zero to keep it explicitly unpriced; hosted product may instead use nullable amount.
-- Storage write failure: display “Could not save locally” and log the exception.
+## Data validation and errors
 
-## Future API contract sketch
+- New passwords require at least 12 characters; passwords are stored as Argon2 hashes.
+- User-facing order names/items are trimmed and size-limited; amounts are non-negative whole PKR bounded to avoid integer overflow.
+- Invalid/expired JWTs return 401. Cross-workspace order IDs are indistinguishable from missing IDs and return 404.
+- Provider keys/model identifiers are environment configuration; missing AI configuration returns 503.
+- Provider network/response failures return a generic 502 without logging prompt or order content.
 
-No endpoints are implemented. A hosted service could expose:
+## Local verification
 
-| Method | Route | Purpose |
-|---|---|---|
-| `GET` | `/api/v1/groups/{groupId}/orders?payment_status=unpaid&q=...` | List authorized group orders. |
-| `POST` | `/api/v1/groups/{groupId}/imports` | Create import metadata and return an import ID. |
-| `POST` | `/api/v1/imports/{importId}/commit` | Atomically create user-reviewed orders; require an idempotency key. |
-| `PATCH` | `/api/v1/orders/{orderId}` | Edit order details with authorization and version check. |
-| `POST` | `/api/v1/orders/{orderId}/payments` | Record a payment event. |
-| `GET` | `/api/v1/groups/{groupId}/orders.csv` | Export authorized order rows. |
-
-Every endpoint must authenticate, authorize the workspace/group, validate payload limits and currency, and return a request ID for support without logging raw chat bodies.
-
-## Local verification checklist
-
-- `node --check src/app.js`
-- Serve the project over HTTP, then check import, candidate review, add, reload persistence, search, payment filter/toggle, zero/invalid amount handling, and CSV output.
-- Test common message prefixes, multiline messages, paid/unpaid wording, no matches, and HTML-like user content.
+From `backend/`: `python -m pytest`, `python -m alembic upgrade head --sql`.
+From `frontend/`: `npm run build`.
+The end-to-end Docker deployment uses `docker compose up --build` after configuring `.env`.

@@ -64,6 +64,6 @@ People coordinating family, flatmate, office, or neighborhood shopping. They may
 - State uncertainty clearly: “We found…” and “Review before adding.”
 - Never claim that every Roman Urdu message was understood.
 
-## Prototype limitations
+## Current product limitations
 
-The UI is a single local workspace with sample content. The displayed date follows the browser's current date, but the date control does not open a picker. Group switching, notification feed, account menu, and backend sync are not implemented. The order row action currently toggles payment status directly.
+The workspace and account details are loaded from the authenticated backend; workspace switching and member invitations are not implemented. The displayed date follows the browser's current date, but the date control does not open a picker. Notifications and password recovery are not implemented. The order row action updates payment status through the API. The assistant is read-only and requires a configured model provider.
