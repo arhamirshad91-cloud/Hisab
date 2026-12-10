@@ -10,6 +10,7 @@ Hisab is a workspace-backed order book for people coordinating shared shopping r
 
 - Responsive React dashboard, registration/sign-in, private workspaces, summaries, searchable/filterable/paginated orders, payment updates, and CSV export.
 - WhatsApp `.txt` import up to 2 MB or pasted text. Parsing and review remain in the browser; raw chat text is not uploaded.
+- Optional QR-linked WhatsApp sync for available text history and new text messages; synced text and chat/sender names remain in the inbox until imported or dismissed.
 - Human-reviewed orders are committed to the backend in an atomic batch.
 - FastAPI REST API backed by PostgreSQL and Alembic migrations.
 - Password hashing and short-lived JWTs; HttpOnly, SameSite=Strict cookie for the browser; workspace checks for every order operation.
@@ -23,7 +24,7 @@ Hisab is a workspace-backed order book for people coordinating shared shopping r
 - Email verification, password recovery, account invitations, team-role administration, or workspace switching.
 - Payment gateway, partial payments, receipts, reconciliation, multiple currencies, or inventory management.
 - OCR/media/voice-note processing or guaranteed broad Roman Urdu understanding.
-- Retention of raw chat or chat conversation history.
+- Unbounded raw chat archive retention or AI conversation history.
 
 ## 3. Users and supported environment
 
@@ -47,7 +48,7 @@ Hisab is a workspace-backed order book for people coordinating shared shopping r
 | FR-08 | Export a copy | Authenticated export produces UTF-8 CSV for the full workspace and mitigates formula injection. |
 | FR-09 | Answer relevant questions | Supervisor assigns a read-only question to the appropriate domain specialist; responses use scoped saved data. |
 | FR-10 | Expose MCP tools | Bearer-authenticated MCP tools are read-only and workspace-scoped. |
-| FR-11 | Protect raw chat privacy | Import parsing is client-side; raw chat is never sent. Chat questions and bounded recent context are transiently sent to the configured provider and are not persisted. |
+| FR-11 | Protect chat privacy | Export-file parsing stays client-side. QR-linked messages are disclosed as temporarily stored in the workspace inbox and cleared on import/dismiss. Chat questions and bounded recent context are transiently sent to the configured provider and are not persisted. |
 
 ## 5. Data and parsing rules
 
@@ -61,7 +62,7 @@ Hisab is a workspace-backed order book for people coordinating shared shopping r
 
 ## 6. Non-functional requirements
 
-- **Privacy:** never upload raw imported chat; do not persist chat prompts/history; disclose that chat questions, short recent context, and relevant saved order data are sent to the configured AI provider.
+- **Privacy:** keep file imports client-side; temporarily retain linked WhatsApp messages only for review; clear their text and identifying details when imported or dismissed; do not persist assistant prompts/history.
 - **Reliability:** database migrations are versioned; bulk order commits are transactional; errors do not claim success.
 - **Security:** Argon2 password hashes, bounded inputs, workspace-scoped queries, HttpOnly/SameSite cookies, JWT validation, exact-origin CORS, and secrets from environment configuration.
 - **Usability:** keyboard-accessible controls, visible errors, and responsive layout.

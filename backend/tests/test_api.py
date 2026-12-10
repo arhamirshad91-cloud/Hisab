@@ -111,6 +111,11 @@ async def test_auth_cookie_and_csv_formula_protection(client: AsyncClient):
     assert "'=1+1" in export.text
     assert "'@SUM(A1:A2)" in export.text
 
+    logout = await client.post("/api/v1/auth/logout")
+    assert logout.status_code == 204
+    assert "max-age=0" in logout.headers["set-cookie"].lower()
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+
 
 @pytest.mark.asyncio
 async def test_chat_uses_supervisor_and_does_not_require_live_model_in_test(
@@ -132,9 +137,32 @@ async def test_chat_uses_supervisor_and_does_not_require_live_model_in_test(
 
 
 @pytest.mark.asyncio
+async def test_chat_has_workspace_scoped_fallback_without_ai_provider(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("app.agents.supervisor.ai_is_configured", lambda: False)
+    monkeypatch.setattr("app.agents.specialists.ai_is_configured", lambda: False)
+    session = await register(client, "fallback-chat@example.com")
+    response = await client.post(
+        "/api/v1/chat",
+        headers={"Authorization": f"Bearer {session['access_token']}"},
+        json={"message": "Give me a summary"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "This workspace has 0 orders: 0 paid and 0 unpaid. Collected: Rs 0. Outstanding: Rs 0.",
+        "agent": "reports",
+    }
+
+
+@pytest.mark.asyncio
 async def test_supervisor_routes_to_specialist_and_rejects_unknown_agents(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    # Exercise the provider-backed routing branch while the local dev setup
+    # deliberately runs without an AI provider key.
+    monkeypatch.setattr("app.agents.supervisor.ai_is_configured", lambda: True)
+
     async def route_to_payment(messages, json_mode=False):
         return '{"agent":"payments"}'
 

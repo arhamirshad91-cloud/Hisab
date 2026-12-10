@@ -10,6 +10,7 @@ The application has a React client, a FastAPI/PostgreSQL backend, a supervisor-r
 Browser client
   ├── Dashboard, import/review, search/filter, pagination, CSV download
   ├── Local WhatsApp text/file parser (raw chat does not leave browser)
+  ├── Live WhatsApp inbox with review and older-message paging
   ├── HttpOnly-cookie authenticated API client
   └── Read-only assistant panel
           |
@@ -25,6 +26,9 @@ Browser client
                                       └── Unpaid orders
 
 PostgreSQL <--------- API and MCP service
+                         ^
+                         | authenticated callbacks / history batches
+                 Baileys WhatsApp service
 ```
 
 The frontend is built with Vite. Alembic migrations manage PostgreSQL schema. Users register into a private workspace; every database query and MCP tool call is workspace-scoped.
@@ -36,7 +40,7 @@ The frontend is built with Vite. Alembic migrations manage PostgreSQL schema. Us
 - **Order service:** validate order changes, write reviewed batches transactionally, and expose filtered/paginated lists and derived totals.
 - **Supervisor and specialists:** route a chat question to order, payment, import, or reporting guidance. Agents only read authorized records.
 - **MCP service:** expose the same workspace-scoped read capabilities to MCP clients. It has no write tools.
-- **Persistence:** PostgreSQL stores accounts, workspace memberships, and confirmed order records.
+- **Persistence:** PostgreSQL stores accounts, workspace memberships, confirmed orders, and pending QR-linked message text with sender/chat context until review.
 
 ## Key data flow: chat import
 
@@ -57,6 +61,7 @@ The frontend is built with Vite. Alembic migrations manage PostgreSQL schema. Us
 
 - Imported content is untrusted. Validate numeric values and render user text as React text, not executable markup.
 - The raw WhatsApp export stays in browser memory. Only user-confirmed, normalized order fields are stored server-side.
+- QR-linked messages are synced into the workspace inbox for review; message text and sender/chat context are cleared when imported or dismissed. WhatsApp limits how much history it shares with linked devices.
 - Browser authentication uses an HttpOnly, SameSite=Strict cookie. MCP callers use short-lived bearer tokens.
 - Workspace authorization is checked on every order query and MCP tool call.
 - Chat questions/history are not persisted. Provider requests contain the user's question, short recent conversation context, and only the relevant saved order context.

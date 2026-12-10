@@ -9,9 +9,14 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 
+def ai_is_configured() -> bool:
+    settings = get_settings()
+    return bool(settings.ai_api_key.strip() and settings.ai_model.strip())
+
+
 async def complete(messages: list[dict[str, str]], *, json_mode: bool = False) -> str:
     settings = get_settings()
-    if not settings.ai_api_key or not settings.ai_model:
+    if not settings.ai_api_key.strip() or not settings.ai_model.strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI is not configured. Set AI_API_KEY and AI_MODEL on the backend.",

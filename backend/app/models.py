@@ -91,6 +91,8 @@ class WhatsAppMessage(Base):
         Uuid, ForeignKey("workspaces.id", ondelete="CASCADE")
     )
     external_message_id: Mapped[str] = mapped_column(String(255), unique=True)
+    chat_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    chat_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     sender_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     sender_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)

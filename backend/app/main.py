@@ -133,6 +133,9 @@ async def logout(response: Response) -> Response:
         secure=settings.environment.lower() == "production",
         samesite="strict",
     )
+    # FastAPI returns this injected Response object directly. Set the status on
+    # the object explicitly so browsers receive a valid 204 Set-Cookie response.
+    response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
 

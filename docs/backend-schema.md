@@ -2,9 +2,9 @@
 
 ## Status
 
-**Implemented subset:** the current backend migrations create `users`, `workspaces`, `workspace_members`, and `orders` with workspace-scoped queries. See `backend/migrations/versions/0001_initial.py` for the deployed schema.
+**Implemented schema:** migrations create `users`, `workspaces`, `workspace_members`, `orders`, `whatsapp_integrations`, and `whatsapp_messages`. WhatsApp text, sender identity, and chat labels are retained only in the review inbox and cleared when imported or dismissed. See `backend/migrations/versions/` for the migration history.
 
-The expanded PostgreSQL design below is a proposed future extension. Chat groups/import metadata, payment events, workspace invitations, partial payments, and the full audit/retention policy are not implemented. Raw chat content is not persisted.
+The expanded PostgreSQL design below is a proposed future extension. Payment events, workspace invitations, partial payments, and the full audit/retention policy are not implemented. Exported chat files remain browser-local; QR-linked message text is temporarily persisted in the inbox until the user imports or dismisses it.
 
 ## Design choices
 

@@ -9,4 +9,4 @@ backend/.env
 backend/.venv/
 frontend/node_modules/
 frontend/dist/
-
+.env.example

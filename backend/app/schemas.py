@@ -128,6 +128,9 @@ class WhatsAppConnectionResponse(BaseModel):
     qr_code: str | None = None
     phone_number: str | None = None
     last_synced_at: datetime | None = None
+    history_sync_status: Literal["not_started", "syncing", "complete", "paused"] = "not_started"
+    history_sync_progress: int | None = Field(default=None, ge=0, le=100)
+    history_message_count: int = Field(default=0, ge=0)
 
 
 class WhatsAppConnectResponse(WhatsAppConnectionResponse):
@@ -137,6 +140,8 @@ class WhatsAppConnectResponse(WhatsAppConnectionResponse):
 
 class WhatsAppMakeMessage(BaseModel):
     message_id: str = Field(min_length=1, max_length=255)
+    chat_id: str | None = Field(default=None, max_length=128)
+    chat_name: str | None = Field(default=None, max_length=120)
     sender_id: str | None = Field(default=None, max_length=128)
     sender_name: str = Field(min_length=1, max_length=120)
     body: str = Field(min_length=1, max_length=16_384)
@@ -179,6 +184,7 @@ class WhatsAppQrWebhook(BaseModel):
 
 class WhatsAppMessageResponse(BaseModel):
     id: uuid.UUID
+    chat_name: str | None = None
     sender_name: str
     body: str
     received_at: datetime
@@ -206,7 +212,15 @@ class WhatsAppOrderImport(BaseModel):
 
 
 class WhatsAppImportRequest(BaseModel):
-    messages: list[WhatsAppOrderImport] = Field(min_length=1, max_length=100)
+    messages: list[WhatsAppOrderImport] = Field(min_length=1, max_length=500)
+
+    @field_validator("messages")
+    @classmethod
+    def unique_message_ids(cls, value: list[WhatsAppOrderImport]) -> list[WhatsAppOrderImport]:
+        ids = [message.message_id for message in value]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Each WhatsApp message can only be imported once per batch.")
+        return value
 
 
 class WhatsAppImportResponse(BaseModel):

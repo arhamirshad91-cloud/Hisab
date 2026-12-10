@@ -264,6 +264,7 @@ dialog::backdrop { background: rgba(30, 42, 35, .37); backdrop-filter: blur(3px)
 .whatsapp-message-copy { min-width: 0; }
 .whatsapp-message-copy > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px 12px; }
 .whatsapp-message-copy strong { color: #405147; font-size: 10px; }
+.whatsapp-message-copy small { color: #829087; font-size: 9px; }
 .whatsapp-message-copy time { color: #9aa49d; font-size: 8px; }
 .whatsapp-message-copy p { margin: 5px 0 0; color: #647169; font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .whatsapp-dismiss { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #9aa49d; font-size: 17px; }

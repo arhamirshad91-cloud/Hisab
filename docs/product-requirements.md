@@ -33,7 +33,7 @@ The target audience already uses WhatsApp and may not want to learn accounting s
 - A user can import, review, and add at least one order in under two minutes.
 - The unpaid amount matches the sum of unpaid rows; collected amount matches the sum of paid rows.
 - Every imported candidate is editable before it is added.
-- Raw WhatsApp chat text is never transmitted off the device. Confirmed order fields are stored in the signed-in workspace; relevant saved order details may be sent to the configured AI provider when a user asks the assistant a question.
+- Exported WhatsApp text is parsed on-device. QR-linked messages are sent to the signed-in workspace inbox for review and cleared when imported or dismissed. Relevant saved order details may be sent to the configured AI provider when the user asks a question.
 
 For a later hosted release, measure import completion, correction rate by field, time from import to confirmed order list, payment-status updates, and repeat usage. Do not retain raw chat content for analytics.
 
@@ -75,7 +75,7 @@ For a later hosted release, measure import completion, correction rate by field,
 ## Product principles
 
 - **Human-confirmed, not magical:** extraction suggests; the user decides.
-- **Privacy before convenience:** raw chat parsing stays local; only confirmed order fields are stored. Assistant questions disclose that relevant saved order details are sent to the configured provider.
+- **Privacy before convenience:** exported chat parsing stays local. Linked-device sync clearly discloses that available message text and sender/chat names are temporarily stored for review. Assistant questions disclose that relevant saved order details are sent to the configured provider.
 - **Everyday language:** interface language should feel approachable to people who organize group buys.
 - **One source of truth:** summary numbers are derived from order rows.
 - **Low-friction:** a new account creates a private workspace without requiring an invitation or setup flow.
@@ -86,7 +86,7 @@ For a later hosted release, measure import completion, correction rate by field,
 |---|---|
 | Roman Urdu variation causes incorrect extraction | Keep parsing heuristic, show editable candidates, and collect test fixtures with consent before improving recognition. |
 | A detected amount is mistaken for a confirmed price | Make review explicit; allow zero/unknown and correction. |
-| User assumes the AI never sees order details | Explain that relevant saved order fields are sent to the configured provider for chatbot answers; raw exports and chat history are not sent/stored. |
+| User assumes chat content never leaves their device | Explain that exported text is parsed locally, while QR-linked messages are stored temporarily in the workspace inbox; relevant saved order fields are sent to the configured provider for assistant answers. |
 | User assumes data is backed up | Explain that hosted PostgreSQL is the source of truth; deployment operators must configure backups and restore testing. |
 | Real chat contains private data | Parse in-browser, do not log chat, and avoid third-party analytics on imported text. |
 | Payment markers are ambiguous | Default to unpaid unless explicit phrases match; make status reversible. |

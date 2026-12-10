@@ -48,6 +48,11 @@ async def test_qr_connection_starts_and_polls_session(client: AsyncClient, monke
         ("GET", f"/sessions/{session['user']['workspace_id']}"),
     ]
 
+    resynced = await client.post("/api/v1/whatsapp/connection/resync", headers=auth)
+    assert resynced.status_code == 201
+    assert resynced.json()["history_sync_status"] == "not_started"
+    assert calls[-1] == ("POST", f"/sessions/{session['user']['workspace_id']}/resync")
+
 
 @pytest.mark.asyncio
 async def test_qr_webhook_deduplicates_and_imports_messages(client: AsyncClient, monkeypatch):
@@ -64,6 +69,8 @@ async def test_qr_webhook_deduplicates_and_imports_messages(client: AsyncClient,
         "message_id": "qr-message-1",
         "sender_id": "923001234567",
         "sender_name": "Zara Ahmed",
+        "chat_id": "120363000000000000@g.us",
+        "chat_name": "Sunday market",
         "body": "2 kg tamatar le ana, Rs 300",
         "received_at": "2026-12-10T01:00:00Z",
     }
@@ -71,7 +78,15 @@ async def test_qr_webhook_deduplicates_and_imports_messages(client: AsyncClient,
         "workspace_id": session["user"]["workspace_id"],
         "status": "connected",
         "phone_number": "923009999999",
-        "messages": [message],
+        "messages": [
+            message,
+            {
+                **message,
+                "message_id": "qr-message-older",
+                "body": "bread for tonight",
+                "received_at": "2026-12-09T01:00:00Z",
+            },
+        ],
     }
     service_auth = {"Authorization": "Bearer development-only-whatsapp-service-token"}
     received = await client.post(
@@ -80,7 +95,7 @@ async def test_qr_webhook_deduplicates_and_imports_messages(client: AsyncClient,
         json=callback,
     )
     assert received.status_code == 202
-    assert received.json() == {"accepted": 1}
+    assert received.json() == {"accepted": 2}
 
     duplicate = await client.post(
         "/api/v1/whatsapp/qr/webhook",
@@ -92,7 +107,19 @@ async def test_qr_webhook_deduplicates_and_imports_messages(client: AsyncClient,
     inbox = await client.get("/api/v1/whatsapp/messages", headers=auth)
     pending = inbox.json()["items"][0]
     assert pending["sender_name"] == "Zara Ahmed"
+    assert pending["chat_name"] == "Sunday market"
     assert pending["body"] == message["body"]
+    older_page = await client.get(
+        "/api/v1/whatsapp/messages",
+        params={
+            "limit": 1,
+            "before_received_at": pending["received_at"],
+            "before_id": pending["id"],
+        },
+        headers=auth,
+    )
+    assert older_page.status_code == 200
+    assert older_page.json()["items"][0]["body"] == "bread for tonight"
 
     imported = await client.post(
         "/api/v1/whatsapp/messages/import",
@@ -158,4 +185,7 @@ async def test_qr_disconnect_clears_session_and_inbox(client: AsyncClient, monke
         "qr_code": None,
         "phone_number": None,
         "last_synced_at": None,
+        "history_sync_status": "not_started",
+        "history_sync_progress": None,
+        "history_message_count": 0,
     }

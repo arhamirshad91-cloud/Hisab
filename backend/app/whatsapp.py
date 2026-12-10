@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +80,9 @@ def _connection_response(
         qr_code=service.get("qr_code") if status_value == "pending" else None,
         phone_number=service.get("phone_number"),
         last_synced_at=last_synced_at,
+        history_sync_status=service.get("history_sync_status", "not_started"),
+        history_sync_progress=service.get("history_sync_progress"),
+        history_message_count=service.get("history_message_count", 0),
     )
 
 
@@ -107,14 +110,55 @@ async def connect(
     principal: Principal = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
 ) -> WhatsAppConnectResponse:
-    service = await _service_request(
-        "POST",
-        f"/sessions/{principal.workspace_id}/start",
-    )
+    # Persist the integration before starting the socket. The WhatsApp service can
+    # connect and send its webhook before its /start request has returned.
     integration = await db.get(WhatsAppIntegration, principal.workspace_id)
     if integration is None:
         integration = WhatsAppIntegration(workspace_id=principal.workspace_id)
         db.add(integration)
+        await db.commit()
+
+    service = await _service_request(
+        "POST",
+        f"/sessions/{principal.workspace_id}/start",
+    )
+    service_status = service.get("status", "pending")
+    # A fast QR scan can make the webhook update the row before /start returns.
+    # Do not let a stale "pending" response overwrite that newer state.
+    if not (integration.status == "connected" and service_status == "pending"):
+        integration.status = service_status
+    if service.get("phone_number"):
+        integration.phone_number = service["phone_number"]
+    await db.commit()
+    response = _connection_response(service, connected=True)
+    return WhatsAppConnectResponse(
+        connected=response.connected,
+        status="connected" if response.connected else "pending",
+        qr_code=response.qr_code,
+        phone_number=response.phone_number,
+        last_synced_at=response.last_synced_at,
+        history_sync_status=response.history_sync_status,
+        history_sync_progress=response.history_sync_progress,
+        history_message_count=response.history_message_count,
+    )
+
+
+@router.post(
+    "/whatsapp/connection/resync",
+    response_model=WhatsAppConnectResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def resync_history(
+    principal: Principal = Depends(get_current_principal),
+    db: AsyncSession = Depends(get_db),
+) -> WhatsAppConnectResponse:
+    integration = await db.get(WhatsAppIntegration, principal.workspace_id)
+    if integration is None:
+        raise HTTPException(status_code=404, detail="WhatsApp connection not found.")
+    service = await _service_request(
+        "POST",
+        f"/sessions/{principal.workspace_id}/resync",
+    )
     integration.status = service.get("status", "pending")
     integration.phone_number = service.get("phone_number")
     await db.commit()
@@ -125,6 +169,9 @@ async def connect(
         qr_code=response.qr_code,
         phone_number=response.phone_number,
         last_synced_at=response.last_synced_at,
+        history_sync_status=response.history_sync_status,
+        history_sync_progress=response.history_sync_progress,
+        history_message_count=response.history_message_count,
     )
 
 
@@ -168,6 +215,8 @@ async def receive_qr_webhook(
             "id": uuid.uuid4(),
             "workspace_id": payload.workspace_id,
             "external_message_id": message.message_id,
+            "chat_id": message.chat_id,
+            "chat_name": message.chat_name,
             "sender_id": message.sender_id,
             "sender_name": message.sender_name,
             "body": message.body,
@@ -195,9 +244,16 @@ async def receive_qr_webhook(
 @router.get("/whatsapp/messages", response_model=WhatsAppInboxResponse)
 async def list_messages(
     limit: int = Query(default=50, ge=1, le=100),
+    before_received_at: datetime | None = None,
+    before_id: uuid.UUID | None = None,
     principal: Principal = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
 ) -> WhatsAppInboxResponse:
+    if (before_received_at is None) != (before_id is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Both message cursor fields are required.",
+        )
     pending = (
         WhatsAppMessage.workspace_id == principal.workspace_id,
         WhatsAppMessage.imported_at.is_(None),
@@ -205,16 +261,27 @@ async def list_messages(
         WhatsAppMessage.body.is_not(None),
     )
     pending_count = await db.scalar(select(func.count(WhatsAppMessage.id)).where(*pending))
+    statement = select(WhatsAppMessage).where(*pending)
+    if before_received_at is not None and before_id is not None:
+        statement = statement.where(
+            or_(
+                WhatsAppMessage.received_at < before_received_at,
+                and_(
+                    WhatsAppMessage.received_at == before_received_at,
+                    WhatsAppMessage.id < before_id,
+                ),
+            )
+        )
     result = await db.scalars(
-        select(WhatsAppMessage)
-        .where(*pending)
-        .order_by(WhatsAppMessage.received_at.desc())
+        statement
+        .order_by(WhatsAppMessage.received_at.desc(), WhatsAppMessage.id.desc())
         .limit(limit)
     )
     return WhatsAppInboxResponse(
         items=[
             WhatsAppMessageResponse(
                 id=message.id,
+                chat_name=message.chat_name,
                 sender_name=message.sender_name or "WhatsApp contact",
                 body=message.body or "",
                 received_at=message.received_at,
@@ -242,6 +309,8 @@ async def dismiss_message(
     if message is None:
         raise HTTPException(status_code=404, detail="WhatsApp message not found.")
     message.body = None
+    message.chat_id = None
+    message.chat_name = None
     message.sender_id = None
     message.sender_name = None
     message.dismissed_at = datetime.now(timezone.utc)
@@ -291,6 +360,8 @@ async def import_messages(
             )
         )
         message.body = None
+        message.chat_id = None
+        message.chat_name = None
         message.sender_id = None
         message.sender_name = None
         message.imported_at = now

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.provider import complete
+from app.agents.provider import ai_is_configured, complete
 from app.agents.specialists import answer_as_specialist
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,8 @@ class Supervisor:
         self.graph = graph.compile()
 
     async def route(self, message: str) -> str:
+        if not ai_is_configured():
+            return self._route_without_provider(message)
         routing = await complete(
             [
                 {
@@ -67,6 +69,17 @@ class Supervisor:
                 status_code=502, detail="The AI supervisor selected an unavailable specialist."
             )
         return selected
+
+    @staticmethod
+    def _route_without_provider(message: str) -> str:
+        text = message.casefold()
+        if any(term in text for term in ("import", "whatsapp", "chat", "qr", "sync")):
+            return "imports"
+        if any(term in text for term in ("unpaid", "paid", "owe", "owing", "payment", "balance", "collect")):
+            return "payments"
+        if any(term in text for term in ("summary", "report", "total", "trend", "how many", "count")):
+            return "reports"
+        return "orders"
 
     async def _route_node(self, state: AssistantState) -> dict[str, str]:
         return {"agent": await self.route(state["message"])}

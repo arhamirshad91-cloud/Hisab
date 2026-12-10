@@ -34,6 +34,7 @@ All application endpoints use `/api/v1`:
 | GET | `/orders.csv` | Export workspace orders as CSV. |
 | POST | `/chat` | Route a read-only question to a specialist. |
 | GET/POST/DELETE | `/whatsapp/connection` | Read, start, or remove a workspace's QR-linked WhatsApp connection. |
+| POST | `/whatsapp/connection/resync` | Restart the linked-device session and request available full history; requires scanning a new QR code. |
 | GET | `/whatsapp/messages` | List new incoming text messages for review. |
 | DELETE | `/whatsapp/messages/{id}` | Dismiss a message and clear its content. |
 | POST | `/whatsapp/messages/import` | Save reviewed orders and mark their source messages imported in one transaction. |
@@ -55,22 +56,60 @@ Each tool validates the caller's bearer token and scopes queries to the membersh
 
 ## WhatsApp Business QR link
 
-The QR integration uses a dedicated Node session service with `whatsapp-web.js`. It links the WhatsApp Business app as a companion device, synchronizes existing text chats, and listens for new text messages. It does not send replies.
+The QR integration uses a dedicated Node session service with the Baileys WhatsApp Web linked-device library. It requests full available chat history and listens for new text messages and captions. WhatsApp controls what history it shares with a linked device, so a complete lifetime archive cannot be guaranteed. It does not send replies.
 
 This is not Meta's official WhatsApp Business Cloud API. It uses the unofficial WhatsApp Web linked-device protocol. WhatsApp may restrict, disconnect, or block automated sessions; use a dedicated WhatsApp Business number and keep the phone online during synchronization.
 
-1. In Hisab, open **WhatsApp** and choose **Start QR connection**.
+1. In Hisab, open **WhatsApp** and choose **Start QR connection**. Baileys requests full available history; existing connections can use **Request full history again** to relink and request it again.
 2. Open **WhatsApp Business** on the phone, go to **Linked devices → Link a device**, and scan the displayed QR code.
-3. Keep the phone online while Hisab performs the initial chat synchronization. The QR panel updates automatically when the session becomes connected.
+3. Keep the phone online while Hisab performs the initial chat synchronization. Connection state and inbox messages refresh automatically; older inbox messages can be paged in for review.
 4. Review existing and new text messages in the Hisab inbox. Confirm the parsed order details before saving them.
 
 The session service persists WhatsApp's local authentication under the `whatsapp_sessions` Docker volume. The API and session service authenticate callbacks with `WHATSAPP_SERVICE_TOKEN`; keep this secret private and rotate it through managed secret storage.
 
-Hisab retains incoming text in the inbox until it is imported or dismissed. Both actions clear message text and sender details while retaining the external ID for deduplication. Disconnecting removes the session, its local authentication, and pending inbox messages.
+Hisab retains synced text, sender names, and chat labels in the inbox until messages are imported or dismissed. Both actions clear message text and sender/chat details while retaining the external ID for deduplication. The resync action relinks the session while preserving the existing inbox. Disconnecting removes the session, its local authentication, and pending inbox messages.
 
 The `0004_qr_whatsapp_sessions` migration replaces the earlier Make.com token table. Existing Make connections are removed; pending inbox messages remain in place.
 
 ## Production checklist
+
+### Railway deployment
+
+The live Railway project is `Hisab-live`. The public frontend URL is:
+
+https://frontend-production-e41dcdcb.up.railway.app
+
+The project contains four services:
+
+- `Postgres`: managed PostgreSQL with a persistent database volume.
+- `api`: FastAPI, Alembic migrations, LangGraph agents, and the MCP server.
+- `frontend`: Nginx-served React build with private proxy routes to `api`.
+- `whatsapp`: Baileys linked-device session service with a persistent `/app/sessions` volume.
+
+The API service uses these production variables:
+
+- `DATABASE_URL=${{Postgres.DATABASE_URL}}`
+- `JWT_SECRET`: unique high-entropy secret.
+- `ENVIRONMENT=production`
+- `CORS_ORIGINS=https://frontend-production-e41dcdcb.up.railway.app`
+- `WHATSAPP_SERVICE_URL=http://whatsapp.railway.internal:3000`
+- `WHATSAPP_SERVICE_TOKEN`: unique high-entropy secret shared with the WhatsApp service.
+
+The WhatsApp service uses:
+
+- `HISAB_API_URL=http://api.railway.internal:8000`
+- `HISAB_SERVICE_TOKEN`: the same value as `WHATSAPP_SERVICE_TOKEN`.
+- `SESSION_DIRECTORY=/app/sessions`
+- `PORT=3000`
+
+The frontend service uses:
+
+- `API_UPSTREAM=api.railway.internal:8000`
+- `MCP_UPSTREAM=api.railway.internal:8001`
+
+The Railway free plan allows four resources, so MCP is co-hosted in the API container instead of using a fifth service. The API entrypoint starts Alembic, FastAPI, and MCP together.
+
+To attach a custom domain later, add it to the `frontend` service, create the CNAME/verification records Railway provides, and add the final HTTPS origin to `CORS_ORIGINS`.
 
 - Replace all example credentials with high-entropy secrets in managed secret storage.
 - Set `ENVIRONMENT=production`, terminate HTTPS, and restrict CORS to deployed origins.
