@@ -9,4 +9,5 @@ backend/.env
 backend/.venv/
 frontend/node_modules/
 frontend/dist/
+whatsapp-service/node_modules/
 .env.example
