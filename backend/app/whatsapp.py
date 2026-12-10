@@ -48,6 +48,8 @@ async def _service_request(method: str, path: str, json: dict[str, Any] | None =
             status_code=503,
             detail="The WhatsApp session service is unavailable.",
         ) from exc
+    if response.status_code == 204:
+        return {}
     try:
         return response.json()
     except ValueError as exc:

@@ -1,6 +1,8 @@
 import pytest
 from httpx import AsyncClient
 
+from app.whatsapp import _service_request
+
 
 async def register(client: AsyncClient, email: str) -> dict:
     response = await client.post(
@@ -189,3 +191,31 @@ async def test_qr_disconnect_clears_session_and_inbox(client: AsyncClient, monke
         "history_sync_progress": None,
         "history_message_count": 0,
     }
+
+
+@pytest.mark.asyncio
+async def test_service_request_accepts_empty_204(monkeypatch):
+    class FakeResponse:
+        status_code = 204
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            raise ValueError("No JSON content")
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def request(self, *_args, **_kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr("app.whatsapp.httpx.AsyncClient", FakeClient)
+    assert await _service_request("DELETE", "/sessions/test") == {}
