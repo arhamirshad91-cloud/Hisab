@@ -1,9 +1,9 @@
 FROM node:22-slim
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY whatsapp-service/package.json whatsapp-service/package-lock.json ./
 RUN npm ci --omit=dev
-COPY server.js ./
+COPY whatsapp-service/server.js ./
 RUN mkdir -p /app/sessions
 
 EXPOSE 3000
