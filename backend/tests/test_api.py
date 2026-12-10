@@ -1,38 +1,10 @@
+import uuid
+
 import pytest
 from fastapi import HTTPException
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from httpx import AsyncClient
 
 from app.agents.supervisor import Supervisor
-from app.database import get_db, get_session_factory
-from app.main import app
-from app.models import Base
-
-
-@pytest.fixture
-async def client():
-    test_engine = create_async_engine(
-        "sqlite+aiosqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    async with test_engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    test_sessions = async_sessionmaker(test_engine, expire_on_commit=False)
-
-    async def override_get_db():
-        async with test_sessions() as session:
-            yield session
-
-    app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_session_factory] = lambda: test_sessions
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-    async with test_engine.begin() as connection:
-        await connection.run_sync(Base.metadata.drop_all)
-    await test_engine.dispose()
 
 
 async def register(client: AsyncClient, email: str) -> dict:
@@ -176,4 +148,31 @@ async def test_supervisor_routes_to_specialist_and_rejects_unknown_agents(
     with pytest.raises(HTTPException) as error:
         await Supervisor().route("Run an unknown action.")
     assert error.value.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_langgraph_supervisor_dispatches_to_selected_specialist(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def route_to_payment(self, message):
+        assert message == "Who is unpaid?"
+        return "payments"
+
+    async def answer_as_payment(agent, db, workspace_id, message, history):
+        assert agent == "payments"
+        assert message == "Who is unpaid?"
+        assert history == []
+        return "Bilal owes Rs 250."
+
+    monkeypatch.setattr(Supervisor, "route", route_to_payment)
+    monkeypatch.setattr("app.agents.supervisor.answer_as_specialist", answer_as_payment)
+
+    answer, specialist = await Supervisor().answer(
+        db=None,
+        workspace_id=uuid.uuid4(),
+        message="Who is unpaid?",
+        history=[],
+    )
+    assert answer == "Bilal owes Rs 250."
+    assert specialist == "payments"
 

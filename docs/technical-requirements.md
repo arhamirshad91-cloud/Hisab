@@ -19,7 +19,7 @@ Hisab is a workspace-backed order book for people coordinating shared shopping r
 
 ### Not included
 
-- WhatsApp Business API, group access, message sending, or automated reminders.
+- Message sending and automated reminders remain out of scope.
 - Email verification, password recovery, account invitations, team-role administration, or workspace switching.
 - Payment gateway, partial payments, receipts, reconciliation, multiple currencies, or inventory management.
 - OCR/media/voice-note processing or guaranteed broad Roman Urdu understanding.

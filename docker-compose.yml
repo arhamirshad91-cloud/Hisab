@@ -27,6 +27,8 @@ services:
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-30}
+      WHATSAPP_SERVICE_URL: http://whatsapp:3000
+      WHATSAPP_SERVICE_TOKEN: ${WHATSAPP_SERVICE_TOKEN:?Set WHATSAPP_SERVICE_TOKEN in .env}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 10s
@@ -36,6 +38,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      whatsapp:
+        condition: service_started
+
+  whatsapp:
+    build: ./whatsapp-service
+    restart: unless-stopped
+    environment:
+      WHATSAPP_SERVICE_TOKEN: ${WHATSAPP_SERVICE_TOKEN:?Set WHATSAPP_SERVICE_TOKEN in .env}
+      HISAB_API_URL: http://api:8000
+      HISAB_SERVICE_TOKEN: ${WHATSAPP_SERVICE_TOKEN:?Set WHATSAPP_SERVICE_TOKEN in .env}
+      SESSION_DIRECTORY: /app/sessions
+    volumes:
+      - whatsapp_sessions:/app/sessions
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
 
   mcp:
     build: ./backend
@@ -61,4 +82,5 @@ services:
 
 volumes:
   postgres_data:
+  whatsapp_sessions:
 

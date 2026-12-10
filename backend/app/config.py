@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = ""
     ai_timeout_seconds: float = Field(default=30, gt=0, le=120)
+    whatsapp_service_url: str = "http://whatsapp:3000"
+    whatsapp_service_token: str = "development-only-whatsapp-service-token"
 
     @field_validator("database_url")
     @classmethod
@@ -39,6 +41,13 @@ class Settings(BaseSettings):
                 raise ValueError("Production DATABASE_URL must not contain an example credential.")
             if "*" in self.cors_origin_list:
                 raise ValueError("Production CORS_ORIGINS must list exact trusted origins.")
+            if (
+                len(self.whatsapp_service_token) < 32
+                or self.whatsapp_service_token.startswith("replace-with-")
+            ):
+                raise ValueError(
+                    "Production requires a unique WHATSAPP_SERVICE_TOKEN of at least 32 characters."
+                )
             if not self.ai_base_url.startswith("https://"):
                 raise ValueError("Production AI_BASE_URL must use HTTPS.")
         return self

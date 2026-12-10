@@ -58,7 +58,7 @@ For a later hosted release, measure import completion, correction rate by field,
 
 ### Not now
 
-- WhatsApp integration or automated reminder sending.
+- Automated reminder sending.
 - OCR/media/voice-note processing or broad natural-language understanding.
 - Team invitations/roles, shared live editing, payment gateway, or inventory management.
 - Multiple currencies or accounting/tax workflows.

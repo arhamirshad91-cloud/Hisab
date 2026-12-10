@@ -71,7 +71,7 @@ export default function AuthGate({ onAuthenticated, initialError = "" }) {
             {mode === "register" ? "Sign in" : "Create an account"}
           </button>
         </p>
-        <p className="auth-privacy">WhatsApp exports are parsed in this browser. If you use the assistant, your question, recent chat context, and relevant saved order details are sent to the configured AI provider and are not stored by Hisab.</p>
+        <p className="auth-privacy">Chat exports are parsed in this browser. If enabled, new WhatsApp Business text is kept in your workspace inbox until imported or dismissed. Assistant questions and relevant saved orders are sent to the configured AI provider and are not stored by Hisab.</p>
       </section>
     </main>
   );

@@ -32,6 +32,7 @@ from app.schemas import (
     UserResponse,
 )
 from app.services.orders import get_order, get_workspace_summary, list_workspace_orders
+from app.whatsapp import router as whatsapp_router
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -56,6 +57,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+app.include_router(whatsapp_router)
 
 
 @app.get("/health")

@@ -1,0 +1,14 @@
+{
+  "name": "hisab-whatsapp-session-service",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.0",
+    "express": "^5.1.0",
+    "qrcode": "^1.5.4"
+  }
+}

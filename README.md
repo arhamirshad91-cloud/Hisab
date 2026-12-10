@@ -1,6 +1,8 @@
 # Hisab
 
-Hisab is a workspace-backed WhatsApp order book. The React client handles chat-file parsing and review in the browser; confirmed order rows are stored by the FastAPI/PostgreSQL backend. A supervisor routes read-only assistant questions to order, payment, import, and reporting specialists. An authenticated MCP service exposes read-only order tools.
+Hisab is a workspace-backed WhatsApp order book. The React client handles chat-file parsing and review in the browser; confirmed order rows are stored by the FastAPI/PostgreSQL backend. A LangGraph supervisor routes read-only assistant questions through dedicated order, payment, import, and reporting specialists. An authenticated MCP service exposes read-only order tools.
+
+Hisab can also link a WhatsApp Business account with a QR code and read existing and new text chats. Messages appear in a workspace inbox for review; orders are only saved after a user confirms them. This uses WhatsApp Web's unofficial linked-device protocol, so account restrictions may apply and Hisab does not send WhatsApp messages. See [WhatsApp Business setup](docs/backend-operations.md#whatsapp-business-qr-link).
 
 ## Run the application with Docker
 
@@ -36,7 +38,7 @@ npm run build
 
 ## Data and deployment notes
 
-- Imported WhatsApp text is parsed and reviewed in the browser. The backend receives only the rows the user confirms; it does not retain the raw export.
+- Exported/pasted chat text is parsed and reviewed in the browser. The backend receives only the rows the user confirms; it does not retain the raw export. QR-linked WhatsApp messages are held in the workspace inbox until imported or dismissed. Importing or dismissing clears message text and sender details; deduplication retains the external message ID.
 - The assistant does not retain conversation history. Questions, recent in-memory conversation context, and only relevant saved order details are sent to the configured AI provider for an answer.
 - Browser authentication uses an HttpOnly, SameSite=Strict cookie. The login/register response also returns a short-lived access token for MCP clients.
 - Set `ENVIRONMENT=production` behind HTTPS to enable Secure authentication cookies. Use managed secret storage, a TLS-terminating reverse proxy, database backups, monitoring, and a tested restore procedure before production use.

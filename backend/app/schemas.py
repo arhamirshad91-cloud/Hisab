@@ -121,3 +121,94 @@ class ChatResponse(BaseModel):
     answer: str
     agent: str
 
+
+class WhatsAppConnectionResponse(BaseModel):
+    connected: bool = False
+    status: Literal["disconnected", "pending", "connected", "failed"] = "disconnected"
+    qr_code: str | None = None
+    phone_number: str | None = None
+    last_synced_at: datetime | None = None
+
+
+class WhatsAppConnectResponse(WhatsAppConnectionResponse):
+    connected: bool = True
+    status: Literal["pending", "connected"] = "pending"
+
+
+class WhatsAppMakeMessage(BaseModel):
+    message_id: str = Field(min_length=1, max_length=255)
+    sender_id: str | None = Field(default=None, max_length=128)
+    sender_name: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=16_384)
+    received_at: datetime
+
+    @field_validator("message_id", "sender_name", "body")
+    @classmethod
+    def strip_make_message_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("This field cannot be blank.")
+        return cleaned
+
+    @field_validator("received_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("A timezone-aware ISO timestamp is required.")
+        return value
+
+
+class WhatsAppMakeWebhook(BaseModel):
+    messages: list[WhatsAppMakeMessage] = Field(min_length=1, max_length=100)
+
+    @field_validator("messages")
+    @classmethod
+    def unique_message_ids(cls, value: list[WhatsAppMakeMessage]) -> list[WhatsAppMakeMessage]:
+        ids = [message.message_id for message in value]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Each WhatsApp message can only be sent once per batch.")
+        return value
+
+
+class WhatsAppQrWebhook(BaseModel):
+    workspace_id: uuid.UUID
+    status: Literal["pending", "connected", "failed"] | None = None
+    phone_number: str | None = Field(default=None, max_length=32)
+    messages: list[WhatsAppMakeMessage] = Field(default_factory=list, max_length=100)
+
+
+class WhatsAppMessageResponse(BaseModel):
+    id: uuid.UUID
+    sender_name: str
+    body: str
+    received_at: datetime
+
+
+class WhatsAppInboxResponse(BaseModel):
+    items: list[WhatsAppMessageResponse]
+    pending_count: int
+
+
+class WhatsAppOrderImport(BaseModel):
+    message_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=80)
+    item: str = Field(min_length=1, max_length=120)
+    amount: int = Field(ge=0, le=2_000_000_000)
+    paid: bool = False
+
+    @field_validator("name", "item")
+    @classmethod
+    def strip_import_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("This field cannot be blank.")
+        return cleaned
+
+
+class WhatsAppImportRequest(BaseModel):
+    messages: list[WhatsAppOrderImport] = Field(min_length=1, max_length=100)
+
+
+class WhatsAppImportResponse(BaseModel):
+    imported_count: int
+

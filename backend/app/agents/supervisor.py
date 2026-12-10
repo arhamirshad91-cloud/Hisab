@@ -1,8 +1,10 @@
 import json
 import logging
 import uuid
+from typing import TypedDict
 
 from fastapi import HTTPException
+from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.provider import complete
@@ -12,7 +14,31 @@ logger = logging.getLogger(__name__)
 AGENTS = {"orders", "payments", "imports", "reports"}
 
 
+class AssistantState(TypedDict, total=False):
+    db: AsyncSession
+    workspace_id: uuid.UUID
+    message: str
+    history: list[dict[str, str]]
+    agent: str
+    answer: str
+
+
 class Supervisor:
+    def __init__(self) -> None:
+        graph = StateGraph(AssistantState)
+        graph.add_node("supervisor", self._route_node)
+        for agent in AGENTS:
+            graph.add_node(agent, self._specialist_node)
+        graph.add_edge(START, "supervisor")
+        graph.add_conditional_edges(
+            "supervisor",
+            self._specialist_for_state,
+            {agent: agent for agent in AGENTS},
+        )
+        for agent in AGENTS:
+            graph.add_edge(agent, END)
+        self.graph = graph.compile()
+
     async def route(self, message: str) -> str:
         routing = await complete(
             [
@@ -42,6 +68,24 @@ class Supervisor:
             )
         return selected
 
+    async def _route_node(self, state: AssistantState) -> dict[str, str]:
+        return {"agent": await self.route(state["message"])}
+
+    @staticmethod
+    def _specialist_for_state(state: AssistantState) -> str:
+        return state["agent"]
+
+    async def _specialist_node(self, state: AssistantState) -> dict[str, str]:
+        agent = state["agent"]
+        answer = await answer_as_specialist(
+            agent,
+            state["db"],
+            state["workspace_id"],
+            state["message"],
+            state.get("history", []),
+        )
+        return {"answer": answer}
+
     async def answer(
         self,
         db: AsyncSession,
@@ -49,9 +93,15 @@ class Supervisor:
         message: str,
         history: list[dict[str, str]],
     ) -> tuple[str, str]:
-        agent = await self.route(message)
-        answer = await answer_as_specialist(agent, db, workspace_id, message, history)
-        return answer, agent
+        result = await self.graph.ainvoke(
+            {
+                "db": db,
+                "workspace_id": workspace_id,
+                "message": message,
+                "history": history,
+            }
+        )
+        return result["answer"], result["agent"]
 
 
 supervisor = Supervisor()

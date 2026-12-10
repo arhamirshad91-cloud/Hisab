@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import AuthGate from "./AuthGate.jsx";
 import ChatAssistant from "./ChatAssistant.jsx";
+import WhatsAppInbox from "./WhatsAppInbox.jsx";
 import { apiBlob, apiRequest } from "./api.js";
 
 const avatarColors = ["", "avatar-1", "avatar-2", "avatar-3", "avatar-4"];
@@ -100,6 +101,8 @@ function App() {
   const [reviewError, setReviewError] = useState("");
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
+  const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
+  const [whatsAppPendingCount, setWhatsAppPendingCount] = useState(0);
   const [syncStatus, setSyncStatus] = useState("Connecting…");
   const [toastMessage, setToastMessage] = useState("");
   const importDialogRef = useRef(null);
@@ -249,6 +252,28 @@ function App() {
     setIsReviewOpen(true);
   }
 
+  function handleImportWhatsAppMessages(messages) {
+    const found = messages.flatMap((message) => {
+      const receivedAt = new Date(message.received_at);
+      const date = `${receivedAt.getMonth() + 1}/${receivedAt.getDate()}/${String(receivedAt.getFullYear()).slice(-2)}`;
+      const time = receivedAt.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit"
+      });
+      return parseChat(`${date}, ${time} - ${message.sender_name}: ${message.body}`)
+        .map((order) => ({ ...order, whatsAppMessageId: message.id }));
+    });
+    if (!found.length) {
+      return false;
+    }
+    setPendingOrders(found);
+    setReviewRows(found.map((order) => ({ ...order })));
+    setReviewError("");
+    setIsWhatsAppOpen(false);
+    setIsReviewOpen(true);
+    return true;
+  }
+
   async function handleFileChange(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -288,17 +313,28 @@ function App() {
     }
     setIsSavingOrders(true);
     try {
-      await apiRequest("/orders/bulk", {
-        method: "POST",
-        body: JSON.stringify({
-          orders: parsedOrders.map((row) => ({
-            name: row.person,
-            item: row.item,
-            amount: row.amount,
-            paid: Boolean(pendingOrders[row.index]?.paid)
-          }))
-        })
-      });
+      const orderRows = parsedOrders.map((row) => ({
+        name: row.person,
+        item: row.item,
+        amount: row.amount,
+        paid: Boolean(pendingOrders[row.index]?.paid)
+      }));
+      const whatsappRows = parsedOrders.map((row, index) => ({
+        message_id: pendingOrders[index]?.whatsAppMessageId,
+        ...orderRows[index]
+      }));
+      if (whatsappRows.every((row) => row.message_id)) {
+        await apiRequest("/whatsapp/messages/import", {
+          method: "POST",
+          body: JSON.stringify({ messages: whatsappRows })
+        });
+        setWhatsAppPendingCount((count) => Math.max(0, count - whatsappRows.length));
+      } else {
+        await apiRequest("/orders/bulk", {
+          method: "POST",
+          body: JSON.stringify({ orders: orderRows })
+        });
+      }
       setIsReviewOpen(false);
       setChatText("");
       setPendingOrders([]);
@@ -413,13 +449,20 @@ function App() {
             <Icon><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 1.5"/></Icon>
             Payments
           </a>
+          <button className="nav-link nav-link-button" type="button" onClick={() => setIsWhatsAppOpen(true)}>
+            <Icon><path d="M16.5 14.5a7 7 0 0 1-10.2 1.7L3 17l.8-3.1A7 7 0 1 1 16.5 14.5Z"/><path d="M7.5 7.5c.4 2.1 2.1 3.8 4.2 4.2"/></Icon>
+            WhatsApp
+            {whatsAppPendingCount > 0 && (
+              <span className="nav-count">{String(whatsAppPendingCount).padStart(2, "0")}</span>
+            )}
+          </button>
         </nav>
 
         <div className="sidebar-bottom">
           <div className="help-card">
             <span className="help-spark">✳</span>
             <strong>Less chat, more clarity.</strong>
-            <p>Drop in a chat export and let Hisab sort the list.</p>
+            <p>Connect a business number or import a chat export.</p>
             <button type="button" className="help-link" onClick={openImport}>Import a chat <span>↗</span></button>
           </div>
           <div className="profile">
@@ -566,7 +609,7 @@ function App() {
                 </footer>
               )}
             </div>
-            <p className="privacy-note"><Icon><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></Icon> Raw chat imports stay in this browser; confirmed orders are saved to your workspace.</p>
+            <p className="privacy-note"><Icon><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></Icon> Export files stay in this browser; business inbox messages stay until imported or dismissed.</p>
           </section>
 
           <footer className="page-footer"><span>Made for the group that always remembers one more thing.</span><span>Need a hand? <a href="mailto:hello@hisab.app">Say salam ↗</a></span></footer>
@@ -612,6 +655,13 @@ function App() {
         {reviewError && <div className="dialog-error" role="alert">{reviewError}</div>}
         <div className="dialog-actions"><button type="button" className="button button-quiet" disabled={isSavingOrders} onClick={() => { setIsReviewOpen(false); setIsImportOpen(true); }}>Back</button><button type="button" className="button button-primary" disabled={isSavingOrders} onClick={handleAddOrders}>{isSavingOrders ? "Saving…" : <>Add to order book <span>→</span></>}</button></div>
       </dialog>
+      {isWhatsAppOpen && (
+        <WhatsAppInbox
+          onClose={() => setIsWhatsAppOpen(false)}
+          onImportMessages={handleImportWhatsAppMessages}
+          onPendingCount={setWhatsAppPendingCount}
+        />
+      )}
       <ChatAssistant />
       <div className={`toast${toastMessage ? " visible" : ""}`} role="status" aria-live="polite">{toastMessage}</div>
     </div>
