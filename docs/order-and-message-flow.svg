@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">Hisab import and review flows</title>
+  <desc id="desc">Exported chat is parsed locally and saved only after review. QR-linked WhatsApp messages pass through the session service and API inbox before user confirmation.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#52745f"/></marker>
+    <style>
+      .bg{fill:#f5f7f4}.card{fill:#fff;stroke:#d8e1d8;stroke-width:2}.green{fill:#eaf2eb;stroke:#76947d;stroke-width:2}.blue{fill:#f1f5f8;stroke:#88a3b8;stroke-width:2}.title{font:700 30px Arial,sans-serif;fill:#24352b}.sub{font:16px Arial,sans-serif;fill:#68786d}.head{font:700 18px Arial,sans-serif;fill:#26382d}.body{font:15px Arial,sans-serif;fill:#56655b}.note{font:13px Arial,sans-serif;fill:#68786d}.line{stroke:#52745f;stroke-width:3;fill:none;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect class="bg" width="1200" height="760" rx="24"/>
+  <text class="title" x="56" y="62">Import, review, and persistence</text>
+  <text class="sub" x="56" y="91">Two intake paths converge on human confirmation before an order is saved</text>
+
+  <text class="head" x="56" y="150">A · Exported WhatsApp text</text>
+  <rect class="card" x="55" y="175" width="230" height="105" rx="14"/>
+  <text class="head" x="78" y="215">Paste or .txt file</text>
+  <text class="body" x="78" y="246">Up to 2 MB</text>
+  <rect class="green" x="355" y="175" width="230" height="105" rx="14"/>
+  <text class="head" x="378" y="215">Parse in browser</text>
+  <text class="body" x="378" y="246">Raw text stays local</text>
+  <path class="line" d="M285 228H345"/>
+
+  <text class="head" x="56" y="370">B · Linked WhatsApp inbox</text>
+  <rect class="card" x="55" y="395" width="230" height="105" rx="14"/>
+  <text class="head" x="78" y="435">Scan QR code</text>
+  <text class="body" x="78" y="466">Linked-device session</text>
+  <rect class="blue" x="355" y="395" width="230" height="105" rx="14"/>
+  <text class="head" x="378" y="435">Baileys service</text>
+  <text class="body" x="378" y="466">Available history + new text</text>
+  <rect class="green" x="655" y="395" width="230" height="105" rx="14"/>
+  <text class="head" x="678" y="435">API review inbox</text>
+  <text class="body" x="678" y="466">Workspace-scoped messages</text>
+  <path class="line" d="M285 448H345"/>
+  <path class="line" d="M585 448H645"/>
+
+  <rect class="green" x="655" y="175" width="230" height="105" rx="14"/>
+  <text class="head" x="678" y="215">Review candidates</text>
+  <text class="body" x="678" y="246">Edit names, items, amounts</text>
+  <path class="line" d="M585 228H645"/>
+
+  <rect class="green" x="955" y="285" width="205" height="130" rx="14"/>
+  <text class="head" x="978" y="330">User confirms</text>
+  <text class="body" x="978" y="362">Explicit save action</text>
+  <text class="note" x="978" y="389">No automatic order creation</text>
+  <path class="line" d="M885 228C920 228 925 310 945 325"/>
+  <path class="line" d="M885 448C920 448 925 390 945 375"/>
+
+  <rect class="card" x="655" y="555" width="230" height="115" rx="14"/>
+  <text class="head" x="678" y="595">Order records</text>
+  <text class="body" x="678" y="626">Workspace + PKR paisa</text>
+  <text class="note" x="678" y="650">Transactional bulk write</text>
+  <path class="line" d="M1057 415C1057 505 900 525 850 545"/>
+
+  <rect class="card" x="355" y="555" width="230" height="115" rx="14"/>
+  <text class="head" x="378" y="595">Inbox cleanup</text>
+  <text class="body" x="378" y="626">Clear text + sender context</text>
+  <text class="note" x="378" y="650">Keep external ID for dedupe</text>
+  <path class="line" d="M655 610H595"/>
+
+  <text class="note" x="55" y="710">Dismissal also clears message text and identifying context. Exported chat content is never uploaded by the local parser.</text>
+</svg>

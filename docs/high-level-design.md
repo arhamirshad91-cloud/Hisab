@@ -1,80 +1,57 @@
-# High-Level Design
+# Hisab | High-Level Design
 
-## Status
+## Purpose
 
-The application has a React client, a FastAPI/PostgreSQL backend, a supervisor-routed read-only assistant, and an authenticated MCP tool service.
+Hisab is a workspace-based order book for coordinating shared shopping through WhatsApp. It turns reviewed order details into a persistent list, highlights unpaid amounts, and provides optional read-only assistant and MCP access.
 
-## Implemented architecture
+## System architecture
 
-```text
-Browser client
-  ├── Dashboard, import/review, search/filter, pagination, CSV download
-  ├── Local WhatsApp text/file parser (raw chat does not leave browser)
-  ├── Live WhatsApp inbox with review and older-message paging
-  ├── HttpOnly-cookie authenticated API client
-  └── Read-only assistant panel
-          |
-          +-- HTTPS --> FastAPI API
-          |              ├── Account and workspace authorization
-          |              ├── Order CRUD, summary, pagination, CSV
-          |              └── Supervisor -> order/payment/import/report agents
-          |                              └── Configured OpenAI-compatible provider
-          |
-          +-- HTTPS + bearer JWT --> MCP read-only tools
-                                      ├── Order summary
-                                      ├── Order search
-                                      └── Unpaid orders
+![Hisab system architecture](system-architecture.svg)
 
-PostgreSQL <--------- API and MCP service
-                         ^
-                         | authenticated callbacks / history batches
-                 Baileys WhatsApp service
-```
+The React application is served by Nginx. Nginx proxies `/api/*` and `/health` to FastAPI and `/mcp` to the MCP HTTP endpoint hosted by the API container. PostgreSQL is the source of truth for accounts, workspace membership, orders, and the WhatsApp review inbox. A separate Node.js service manages the linked-device session and forwards normalized WhatsApp text to the API.
 
-The frontend is built with Vite. Alembic migrations manage PostgreSQL schema. Users register into a private workspace; every database query and MCP tool call is workspace-scoped.
+The API and browser share an origin in the hosted deployment. Browser sessions use an HttpOnly, SameSite=Strict cookie; MCP clients authenticate with a short-lived bearer token. Every order and inbox operation is scoped to the authenticated workspace.
 
-## Major responsibilities
+## Components and responsibilities
 
-- **Browser UI:** present the order book, accept and review import candidates, and explain saved state.
-- **Browser parser:** identify likely sender/message, item text, amount, and explicit payment indicators. It returns candidates; it never commits rows.
-- **Order service:** validate order changes, write reviewed batches transactionally, and expose filtered/paginated lists and derived totals.
-- **Supervisor and specialists:** route a chat question to order, payment, import, or reporting guidance. Agents only read authorized records.
-- **MCP service:** expose the same workspace-scoped read capabilities to MCP clients. It has no write tools.
-- **Persistence:** PostgreSQL stores accounts, workspace memberships, confirmed orders, and pending QR-linked message text with sender/chat context until review.
+| Component | Responsibility |
+| --- | --- |
+| React browser client | Authentication, order dashboard, local import/review, WhatsApp inbox, and assistant UI. |
+| FastAPI API | Authentication, workspace authorization, order operations, aggregates, CSV export, chat orchestration, and WhatsApp webhooks. |
+| PostgreSQL | Persistent accounts, memberships, orders, linked-device integration state, and reviewable WhatsApp messages. |
+| WhatsApp session service | Baileys linked-device connection, QR generation, session credentials, history synchronization, and incoming text forwarding. |
+| MCP endpoint | Bearer-authenticated, read-only order summary, search, and unpaid-order tools. |
+| AI provider | Optional OpenAI-compatible chat-completions endpoint used for assistant routing and responses. |
 
-## Key data flow: chat import
+## Principal data flows
 
-1. The user selects a text file or pastes a chat. The client caps the file at 2 MB.
-2. The browser parses locally; raw chat text is not sent to the backend.
-3. The user reviews and edits candidates.
-4. On confirmation, the browser sends normalized order fields to the workspace-scoped bulk endpoint.
-5. The backend commits the batch in one transaction. Summary cards use exact database aggregates.
+### Exported chat import
 
-## Key data flow: assistant
+The browser reads pasted text or a WhatsApp `.txt` file, parses it locally, and presents editable candidates. The server receives only the fields the user confirms. The confirmed batch is validated and committed transactionally.
 
-1. The authenticated client submits a question and short in-memory conversation context.
-2. The supervisor selects one specialist; the specialist retrieves only the relevant workspace data.
-3. The configured AI provider generates a read-only answer. No tool can create or change orders.
-4. Chat turns are not persisted. Relevant saved order fields may be sent to the configured provider; review its data-retention terms before deployment.
+### Linked WhatsApp inbox
 
-## Trust boundaries and privacy
+The user starts a QR session from the inbox. The WhatsApp service stores linked-device credentials on its persistent volume and forwards available history and new text messages to the API. Messages remain in the authenticated workspace inbox until imported or dismissed. Importing or dismissing clears message text and identifying context while keeping the external message ID for deduplication.
 
-- Imported content is untrusted. Validate numeric values and render user text as React text, not executable markup.
-- The raw WhatsApp export stays in browser memory. Only user-confirmed, normalized order fields are stored server-side.
-- QR-linked messages are synced into the workspace inbox for review; message text and sender/chat context are cleared when imported or dismissed. WhatsApp limits how much history it shares with linked devices.
-- Browser authentication uses an HttpOnly, SameSite=Strict cookie. MCP callers use short-lived bearer tokens.
-- Workspace authorization is checked on every order query and MCP tool call.
-- Chat questions/history are not persisted. Provider requests contain the user's question, short recent conversation context, and only the relevant saved order context.
+### Assistant
 
-## Failure handling
+The assistant receives a question and bounded recent browser context. A LangGraph supervisor selects an order, payment, import, or reporting specialist. The specialist retrieves only relevant records from the user's workspace; the provider receives the question and relevant saved-order context. The assistant has no write tools, and conversation history is not persisted.
 
-- Unsupported/oversized/unreadable file: show an inline actionable error.
-- No recognized candidates: keep the import dialog open and provide an example.
-- Invalid editable values: prevent commit and identify requirements.
-- API/network failure: show a connection status and actionable notification; do not claim a save succeeded.
-- Missing AI configuration or provider error: surface an explicit assistant error; order-book functionality remains available.
-- Invalid/expired session: return to sign-in; never fall back to another workspace.
+## Security and privacy boundaries
 
-## Deployment and operations
+- Workspace membership is checked on every authenticated data operation.
+- Passwords are hashed with Argon2. Browser authentication uses a short-lived JWT in an HttpOnly cookie; MCP uses a bearer JWT.
+- Raw exported chat files stay in browser memory. Only user-confirmed normalized order fields are stored.
+- QR-linked messages are temporarily stored in the inbox for review. The integration uses an unofficial WhatsApp Web linked-device protocol and may be restricted by WhatsApp.
+- Provider credentials and service-to-service tokens are deployment secrets, not source configuration.
+- Logs and metrics should not include chat bodies, prompts, tokens, or order details.
 
-Docker Compose runs PostgreSQL, the API, MCP service, and an Nginx-served frontend. Production deployment still requires TLS, managed secrets, database backups and restore drills, monitoring that excludes prompts/order data, and account lifecycle features such as password recovery and email verification.
+## Runtime and deployment
+
+The local Docker Compose stack contains PostgreSQL, FastAPI, the WhatsApp service, and the Nginx frontend; MCP runs alongside the API in the same container. The Railway deployment uses four services: PostgreSQL, API, frontend, and WhatsApp. Railway persistent volumes hold PostgreSQL data and WhatsApp session credentials.
+
+Production operation requires HTTPS, managed secrets, database backup and restore procedures, and monitoring. WhatsApp session storage must be sized for Baileys credentials and synchronization activity.
+
+## Known product boundaries
+
+Workspace invitations and switching, password recovery, email verification, partial payments, inventory, message sending, media processing, and guaranteed full-history synchronization are not implemented. The assistant requires a configured provider and model; order-book functions remain available without them.

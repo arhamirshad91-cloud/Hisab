@@ -42,7 +42,9 @@ services:
         condition: service_started
 
   whatsapp:
-    build: ./whatsapp-service
+    build:
+      context: .
+      dockerfile: whatsapp-service/Dockerfile
     restart: unless-stopped
     environment:
       WHATSAPP_SERVICE_TOKEN: ${WHATSAPP_SERVICE_TOKEN:?Set WHATSAPP_SERVICE_TOKEN in .env}

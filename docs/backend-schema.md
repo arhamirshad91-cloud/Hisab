@@ -1,139 +1,129 @@
 # Backend Schema
 
-## Status
+## Status and source of truth
 
-**Implemented schema:** migrations create `users`, `workspaces`, `workspace_members`, `orders`, `whatsapp_integrations`, and `whatsapp_messages`. WhatsApp text, sender identity, and chat labels are retained only in the review inbox and cleared when imported or dismissed. See `backend/migrations/versions/` for the migration history.
+This document describes the implemented SQLAlchemy models and Alembic migrations under `backend/`. The database schema is authoritative; the UI may expose fewer fields than the database. Payment events, group records, import-run records, and partial payments are future design ideas and are not part of the current schema.
 
-The expanded PostgreSQL design below is a proposed future extension. Payment events, workspace invitations, partial payments, and the full audit/retention policy are not implemented. Exported chat files remain browser-local; QR-linked message text is temporarily persisted in the inbox until the user imports or dismisses it.
+## Entity relationship
 
-## Design choices
+```mermaid
+erDiagram
+    USERS ||--o{ WORKSPACE_MEMBERS : belongs_to
+    WORKSPACES ||--o{ WORKSPACE_MEMBERS : has
+    WORKSPACES ||--o{ ORDERS : contains
+    WORKSPACES ||--o| WHATSAPP_INTEGRATIONS : connects
+    WORKSPACES ||--o{ WHATSAPP_MESSAGES : receives
 
-- PostgreSQL as the relational source of truth.
-- Store normalized order fields and payment events, not raw exported chat by default.
-- Scope shared resources to a workspace; authorize every read/write against workspace membership.
-- Store monetary amounts as integer minor units (`amount_paisa`) to avoid floating-point arithmetic. The UI displays PKR.
-- Use soft deletion/audit timestamps where shared-workspace history matters.
-
-## Entity relationships
-
-```text
-users --< workspace_members >-- workspaces --< chat_groups
-                                             |
-                                             +--< imports
-                                             +--< orders --< payment_events
+    USERS {
+        uuid id PK
+        string email UK
+        string display_name
+        string password_hash
+        datetime created_at
+    }
+    WORKSPACES {
+        uuid id PK
+        string name
+        datetime created_at
+    }
+    WORKSPACE_MEMBERS {
+        uuid workspace_id PK,FK
+        uuid user_id PK,FK
+        string role
+    }
+    ORDERS {
+        uuid id PK
+        uuid workspace_id FK
+        string person_name
+        string item_description
+        bigint amount_paisa
+        boolean paid
+        datetime created_at
+        datetime updated_at
+    }
+    WHATSAPP_INTEGRATIONS {
+        uuid workspace_id PK,FK
+        string status
+        string phone_number
+        datetime last_synced_at
+        datetime created_at
+        datetime updated_at
+    }
+    WHATSAPP_MESSAGES {
+        uuid id PK
+        uuid workspace_id FK
+        string external_message_id UK
+        string chat_id
+        string chat_name
+        string sender_id
+        string sender_name
+        text body
+        datetime received_at
+        datetime imported_at
+        datetime dismissed_at
+    }
 ```
 
-`imports` should retain metadata and processing outcomes only unless a product decision, explicit consent, and retention policy approve temporary source storage.
+## Implemented tables
 
-## PostgreSQL DDL
+### `users`
 
-```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+| Column | Type | Rules / purpose |
+| --- | --- | --- |
+| `id` | UUID | Primary key. |
+| `email` | String(320) | Unique account email. |
+| `display_name` | String(80) | Account display name. |
+| `password_hash` | String(255) | Argon2 password hash; never a plaintext password. |
+| `created_at` | Timestamp with time zone | Server-generated creation time. |
 
-CREATE TABLE users (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    email           text NOT NULL UNIQUE,
-    display_name    text NOT NULL,
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now()
-);
+### `workspaces`
 
-CREATE TABLE workspaces (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    name            text NOT NULL,
-    currency_code   char(3) NOT NULL DEFAULT 'PKR',
-    created_by      uuid NOT NULL REFERENCES users(id),
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now()
-);
+| Column | Type | Rules / purpose |
+| --- | --- | --- |
+| `id` | UUID | Primary key. |
+| `name` | String(100) | Workspace name. |
+| `created_at` | Timestamp with time zone | Server-generated creation time. |
 
-CREATE TABLE workspace_members (
-    workspace_id    uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    user_id         uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role            text NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
-    joined_at       timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (workspace_id, user_id)
-);
+### `workspace_members`
 
-CREATE TABLE chat_groups (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    workspace_id    uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    name            text NOT NULL,
-    source          text NOT NULL DEFAULT 'manual'
-                    CHECK (source IN ('manual', 'whatsapp_export')),
-    created_by      uuid NOT NULL REFERENCES users(id),
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (workspace_id, id)
-);
+Composite primary key: (`workspace_id`, `user_id`). Both fields reference their parent rows with cascading deletes. `role` is a string and new registrations receive `owner`. The application currently creates a private workspace per account; invitation and role-management flows are not implemented.
 
-CREATE TABLE imports (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    workspace_id    uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    chat_group_id   uuid NOT NULL,
-    initiated_by    uuid NOT NULL REFERENCES users(id),
-    source_name     text,
-    status          text NOT NULL CHECK (status IN ('review', 'committed', 'failed', 'discarded')),
-    candidate_count integer NOT NULL DEFAULT 0 CHECK (candidate_count >= 0),
-    committed_at    timestamptz,
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    FOREIGN KEY (workspace_id, chat_group_id)
-        REFERENCES chat_groups(workspace_id, id) ON DELETE CASCADE
-);
+### `orders`
 
-CREATE TABLE orders (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    workspace_id    uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    chat_group_id   uuid NOT NULL,
-    import_id       uuid REFERENCES imports(id) ON DELETE SET NULL,
-    person_name     text NOT NULL,
-    person_phone    text,
-    item_description text NOT NULL,
-    amount_paisa    bigint NOT NULL DEFAULT 0 CHECK (amount_paisa >= 0),
-    payment_status  text NOT NULL DEFAULT 'unpaid'
-                    CHECK (payment_status IN ('unpaid', 'paid', 'partially_paid')),
-    ordered_at      timestamptz,
-    created_by      uuid NOT NULL REFERENCES users(id),
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now(),
-    deleted_at      timestamptz,
-    FOREIGN KEY (workspace_id, chat_group_id)
-        REFERENCES chat_groups(workspace_id, id) ON DELETE CASCADE
-);
+| Column | Type | Rules / purpose |
+| --- | --- | --- |
+| `id` | UUID | Primary key. |
+| `workspace_id` | UUID | Owning workspace foreign key. |
+| `person_name` | String(80) | Required order contact name. |
+| `item_description` | String(120) | Required item text. |
+| `amount_paisa` | BigInteger | Non-negative amount in integer paisa; API displays whole PKR. |
+| `paid` | Boolean | Defaults to false. |
+| `created_at` | Timestamp with time zone | Server-generated creation time. |
+| `updated_at` | Timestamp with time zone | Server-generated and ORM-updated time. |
 
-CREATE INDEX orders_group_created_idx
-    ON orders (workspace_id, chat_group_id, created_at DESC)
-    WHERE deleted_at IS NULL;
-CREATE INDEX orders_unpaid_idx
-    ON orders (workspace_id, chat_group_id, payment_status)
-    WHERE deleted_at IS NULL;
-CREATE INDEX orders_person_search_idx
-    ON orders USING gin (to_tsvector('simple', person_name || ' ' || item_description))
-    WHERE deleted_at IS NULL;
+An index on (`workspace_id`, `created_at`) supports workspace order listing. Payment state is a boolean in the current release; there is no payment ledger or partial-payment calculation.
 
-CREATE TABLE payment_events (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    workspace_id    uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    order_id        uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    recorded_by     uuid NOT NULL REFERENCES users(id),
-    amount_paisa    bigint NOT NULL CHECK (amount_paisa > 0),
-    method          text CHECK (method IN ('cash', 'bank_transfer', 'wallet', 'other')),
-    note            text,
-    paid_at         timestamptz NOT NULL DEFAULT now(),
-    created_at      timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX payment_events_order_idx ON payment_events (workspace_id, order_id, paid_at DESC);
-```
+### `whatsapp_integrations`
 
-## Invariants and access rules
+One row per workspace, keyed by `workspace_id`. It stores the current connection status, optional phone number, last synchronization time, and created/updated timestamps. Device credentials are not stored in this table; Baileys stores them on the WhatsApp service's persistent volume.
 
-- The authenticated user's membership in `workspace_members` is required for every workspace-scoped operation.
-- Only owners/admins may manage group membership; members may view and contribute orders according to product policy.
-- `payment_status` should be derived from total recorded payment events versus the order amount in a hosted release; never trust a client-supplied total.
-- Create imported order rows and mark an import committed in one database transaction.
-- Use row-level security or enforce workspace predicates in a trusted service layer; do not rely on obscurity of UUIDs.
-- Do not persist raw chat text or phone numbers unless necessary, disclosed, and retention-limited.
+### `whatsapp_messages`
 
-## Future migration notes
+Each row is a normalized incoming text message awaiting review or a previously handled message with identifying content cleared. `external_message_id` is unique for deduplication. An index over workspace, dismissed/imported markers, and received time supports inbox queries. `body`, sender fields, and chat fields are nullable so they can be cleared after import or dismissal while retaining the external ID.
 
-Decide role permissions, partial payment UX, deletion/retention, duplicate imports, contact identity, and currency handling before production. Add idempotency keys to import commit operations and an audit log if payment edits need traceability.
+## Invariants and authorization
+
+- Every API and MCP order query includes the authenticated workspace identifier.
+- Membership is validated from `workspace_members`; UUID opacity is not an authorization mechanism.
+- Confirmed order batches and WhatsApp message imports are committed transactionally.
+- Exported chat files are parsed in the browser. The backend stores only confirmed orders, not the raw export.
+- QR-linked text and sender/chat details are temporarily stored for review and cleared when imported or dismissed.
+- Monetary values are stored as integer paisa to avoid floating-point arithmetic.
+
+## Migration history
+
+Alembic migrations are located in `backend/migrations/versions/`. They create the initial order-book schema, add the WhatsApp inbox, replace the earlier webhook-token integration with QR session records, and add inbox chat context. Deployments should apply migrations through the API entrypoint and should not edit production tables manually.
+
+## Future schema decisions
+
+If product requirements expand, design and migrate these separately: payment-event ledger and partial payments; group/order provenance; import-run metadata; soft deletion/audit history; and explicit retention controls. Decide role permissions, currency behavior, and deletion semantics before adding those entities.

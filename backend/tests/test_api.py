@@ -1,10 +1,12 @@
 import uuid
+from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
 from httpx import AsyncClient
 
 from app.agents.supervisor import Supervisor
+from app.services.orders import get_workspace_summary
 
 
 async def register(client: AsyncClient, email: str) -> dict:
@@ -56,6 +58,32 @@ async def test_workspace_orders_summary_and_filters(client: AsyncClient):
     search = await client.get("/api/v1/orders?q=tomato", headers=headers)
     assert search.json()["total"] == 1
     assert search.json()["items"][0]["item"] == "Tomatoes"
+
+
+@pytest.mark.asyncio
+async def test_workspace_summary_normalizes_postgres_decimal_values():
+    class FakeResult:
+        def one(self):
+            return (
+                Decimal("2"),
+                Decimal("30000"),
+                Decimal("25000"),
+                Decimal("1"),
+                Decimal("1"),
+            )
+
+    class FakeDb:
+        async def execute(self, _statement):
+            return FakeResult()
+
+    summary = await get_workspace_summary(FakeDb(), uuid.uuid4())
+    assert summary == {
+        "order_count": 2,
+        "collected_pkr": 300,
+        "outstanding_pkr": 250,
+        "paid_count": 1,
+        "unpaid_count": 1,
+    }
 
 
 @pytest.mark.asyncio

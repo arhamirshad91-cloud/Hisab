@@ -46,10 +46,10 @@ async def get_workspace_summary(db: AsyncSession, workspace_id: uuid.UUID) -> di
         )
     ).one()
     return {
-        "order_count": row[0],
-        "collected_pkr": row[1] // 100,
-        "outstanding_pkr": row[2] // 100,
-        "paid_count": row[3],
-        "unpaid_count": row[4],
+        "order_count": int(row[0]),
+        "collected_pkr": int(row[1] // 100),
+        "outstanding_pkr": int(row[2] // 100),
+        "paid_count": int(row[3]),
+        "unpaid_count": int(row[4]),
     }
 

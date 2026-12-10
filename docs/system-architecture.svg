@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">Hisab system architecture</title>
+  <desc id="desc">Browser, Nginx frontend, FastAPI and MCP, PostgreSQL, WhatsApp linked-device service, and optional AI provider with their data flows.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#52745f"/></marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#557a9c"/></marker>
+    <style>
+      .bg{fill:#f5f7f4}.card{fill:#fff;stroke:#d8e1d8;stroke-width:2}.core{fill:#eaf2eb;stroke:#76947d;stroke-width:2}.external{fill:#f1f5f8;stroke:#88a3b8;stroke-width:2}.title{font:700 30px Arial,sans-serif;fill:#24352b}.sub{font:16px Arial,sans-serif;fill:#68786d}.head{font:700 19px Arial,sans-serif;fill:#26382d}.body{font:15px Arial,sans-serif;fill:#56655b}.small{font:13px Arial,sans-serif;fill:#66776b}.line{stroke:#52745f;stroke-width:3;fill:none;marker-end:url(#arrow)}.blue{stroke:#557a9c;stroke-width:3;fill:none;marker-end:url(#arrow-blue)}.dash{stroke-dasharray:8 7}
+    </style>
+  </defs>
+  <rect class="bg" width="1200" height="720" rx="24"/>
+  <text class="title" x="56" y="62">Hisab system architecture</text>
+  <text class="sub" x="56" y="91">Workspace-scoped order management with optional linked-device sync and read-only AI tools</text>
+
+  <rect class="card" x="55" y="150" width="235" height="190" rx="16"/>
+  <text class="head" x="80" y="188">Browser client</text>
+  <text class="body" x="80" y="222">React · Vite</text>
+  <text class="body" x="80" y="250">Orders and review UI</text>
+  <text class="body" x="80" y="278">Local export parser</text>
+  <text class="body" x="80" y="306">Cookie-authenticated API</text>
+
+  <rect class="core" x="375" y="135" width="280" height="230" rx="16"/>
+  <text class="head" x="401" y="174">Frontend gateway</text>
+  <text class="body" x="401" y="207">Nginx serves React</text>
+  <text class="body" x="401" y="235">/api and /health → API</text>
+  <text class="body" x="401" y="263">/mcp → MCP endpoint</text>
+  <text class="small" x="401" y="310">Same-origin HTTPS in production</text>
+
+  <rect class="core" x="735" y="135" width="280" height="230" rx="16"/>
+  <text class="head" x="760" y="174">FastAPI application</text>
+  <text class="body" x="760" y="207">Auth and workspace checks</text>
+  <text class="body" x="760" y="235">Orders, totals, CSV</text>
+  <text class="body" x="760" y="263">Chat supervisor and agents</text>
+  <text class="body" x="760" y="291">WhatsApp inbox and webhook</text>
+  <text class="small" x="760" y="330">MCP served in the API container</text>
+
+  <rect class="card" x="735" y="475" width="280" height="160" rx="16"/>
+  <text class="head" x="760" y="515">PostgreSQL</text>
+  <text class="body" x="760" y="548">Users and memberships</text>
+  <text class="body" x="760" y="576">Orders and payment state</text>
+  <text class="body" x="760" y="604">WhatsApp review inbox</text>
+
+  <rect class="external" x="375" y="475" width="280" height="160" rx="16"/>
+  <text class="head" x="400" y="515">WhatsApp service</text>
+  <text class="body" x="400" y="548">Node.js · Baileys</text>
+  <text class="body" x="400" y="576">QR, linked session, sync</text>
+  <text class="small" x="400" y="604">Persistent session volume</text>
+
+  <rect class="external" x="55" y="475" width="235" height="160" rx="16"/>
+  <text class="head" x="80" y="515">AI provider</text>
+  <text class="body" x="80" y="548">OpenAI-compatible API</text>
+  <text class="body" x="80" y="576">Optional, read-only answers</text>
+  <text class="small" x="80" y="604">Receives relevant context</text>
+
+  <path class="line" d="M290 220H365"/>
+  <text class="small" x="302" y="204">HTTPS</text>
+  <path class="line" d="M655 220H725"/>
+  <text class="small" x="660" y="204">/api</text>
+  <path class="line" d="M875 365V465"/>
+  <text class="small" x="887" y="423">SQL</text>
+  <path class="line" d="M655 555H725"/>
+  <text class="small" x="659" y="539">webhook + history</text>
+  <path class="line" d="M515 475V375"/>
+  <text class="small" x="524" y="432">private service call</text>
+  <path class="blue" d="M735 305C570 420 370 425 290 555"/>
+  <text class="small" x="405" y="408">question + relevant order context</text>
+  <path class="blue dash" d="M655 175C700 95 725 95 770 125"/>
+  <text class="small" x="650" y="116">MCP over authenticated HTTP</text>
+</svg>
